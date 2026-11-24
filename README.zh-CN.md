@@ -81,7 +81,7 @@ Get-ChildItem .\jellyfin-mpv-shim-portable -Recurse -Filter *.ps1 | Unblock-File
 
 根目录只保留双击入口；其他维护脚本在 `jellyfin-mpv-shim-portable/scripts/`。安装器会优先用系统自带的 .NET C# 编译器生成可固定到开始菜单/任务栏的 `.exe` 启动器；如果目标电脑没有编译器，则自动保留 `.bat` 启动器。Windows 10/11 会保护默认应用选择，安装器不会静默抢占视频文件关联。需要把本项目 MPV 设为默认播放器时，先运行 `scripts/register-mpv-file-association.bat`，再在“设置 > 应用 > 默认应用”里选择 `MPV Portable`，或右键视频文件选择“打开方式 > 选择其他应用”。
 
-安装器固定使用 Jellyfin MPV Shim 3.3.0、Jellyfin API Client 1.21.0、python-mpv-jsonipc 1.5.0、VapourSynth R82、PyTorch 2.14.0 CUDA 13.0 和 vsrife 5.7.0。标准 RIFE 后端使用 Torch-TensorRT 2.14.0 和 TensorRT 11.1.0.106。mpv 固定到经过本项目验证的 zhongfly Windows 构建标签，重新运行安装器会升级已有的旧 mpv，而不是只在文件缺失时下载。
+安装器固定使用 mpv 0.42.0-228（zhongfly 构建 `2026-11-23-35efcf53d5`）、Jellyfin MPV Shim 3.3.0、Jellyfin API Client 1.21.0、python-mpv-jsonipc 1.5.0、VapourSynth R82、PyTorch 2.15.0 CUDA 13.4 和 vsrife 5.7.0。标准 RIFE 后端使用 Torch-TensorRT 2.15.0 和 TensorRT 11.4.0.106；TRT 11.5 超出该桥接库支持的依赖范围。NumPy 固定为 2.5.5、certifi 为 2026.11.20、ffmpeg 为 9.1。重新运行安装器会升级已有的旧 mpv 和 ffmpeg。CUDA wheel 改用 PyTorch 官方正式发布源。Python 保留 3.12.10，以兼容附带的 CPython 3.12 Krig 扩展。
 
 Shim 默认使用其 `large` 网络缓冲预设（20 秒、最多 400 MiB），以减少远程 Jellyfin 或反向代理短时抖动造成的停顿；健康检查间隔使用上游 3.3 默认的 300 秒，避免服务端持续返回 502/503 时陷入高频失败请求。两项都可以在 Shim 设置中修改。
 
@@ -120,6 +120,8 @@ RIFE 的普通路径优先使用 `vs_gpu_helpers.rife_yuv`，把 YUV/RGB 色彩�
 
 `auto` 在检测到 RTX 50 系时默认选 TensorRT-RTX 混合精度，其他显卡默认用标准 TRT 混合精度；已安装的可用配置会保留。50 系日常回退请用标准 TRT FP32，也可以用纯 PyTorch CUDA 排查。
 
+本次更新已在本机 RTX 4080 上分别完成标准 TRT 和 RTX 配置的安装与播放测试；1080p RIFE 4.26 x3 的计算均值约为每组源帧间隔 18.32 ms 和 18.82 ms（不是包含渲染的总耗时），因此 4080 仍默认使用标准 TRT。下游此前在 RTX 5090 D 上确认过旧版 RTX 组合正常，但该结果不能替代本次新版本在 50 系上的硬件验证。
+
 切换前请关闭 mpv 并退出 Shim：
 
 ```powershell
@@ -128,7 +130,7 @@ RIFE 的普通路径优先使用 `vs_gpu_helpers.rife_yuv`，把 YUV/RGB 色彩�
 .\install.ps1 install -RifeTrtBackend torch
 ```
 
-`rtx` 使用 Torch-TensorRT-RTX 2.14.0 和 TensorRT-RTX 1.6.1.120。标准 TRT 的混合精度在 Blackwell 上仍可能导致插值帧花屏。第二条命令切回标准 TRT，使用 FP32 输入并禁用 TF32；第三条命令使用纯 PyTorch CUDA 推理，不安装 TRT。`mixed` 使用 FP16 输入并允许部分层以 FP32 执行，不代表所有引擎都不会溢出。
+`rtx` 使用 Torch-TensorRT-RTX 2.15.0 和 TensorRT-RTX 1.7.1.116。标准 TRT 的混合精度在 Blackwell 上仍可能导致插值帧花屏。第二条命令切回标准 TRT，使用 FP32 输入并禁用 TF32；第三条命令使用纯 PyTorch CUDA 推理，不安装 TRT。`mixed` 使用 FP16 输入并允许部分层以 FP32 执行，不代表所有引擎都不会溢出。
 
 切换时安装器会在临时 Python 副本中安装并测试，成功才替换当前运行时，不会把标准和 RTX 两套 bindings 装在一起。用 `install.ps1 status` 查看实际后端和精度，不要编辑生成的 `config/mpv/rife-backend.json` 来切换。`config/cache/rife-trt/` 按后端、版本、精度和 GPU 隔离引擎及验证标记，旧版未分目录的缓存不再使用。安装测速会在 `config/logs/` 为各配置分别保存 JSON 报告，切换后可重新测速以调整插帧倍率上限。
 
@@ -229,7 +231,11 @@ portable 目录由安装器生成，不应把需要持久维护的依赖手工�
 ## 维护说明
 
 - `install.ps1 install` 可重复运行，用于更新或修补 portable。
-- 默认安装结束会清理 `_downloads` 和临时解压目录；调试安装问题时可使用 `-KeepDownloads`。
+- PyTorch 和对应的 TensorRT 后端会在临时目录中成套安装，GPU 自检通过后才替换正式 Python 运行时；优先显式复用 `_downloads` 中版本和 ABI 匹配的 wheel。升级 PyTorch、CUDA 或 TensorRT 会启用新的引擎缓存命名空间，默认预编译常见分辨率；使用 `-SkipRifeTrtPrecompile` 才跳过。不要把旧命名空间中的引擎复制到新目录。
+- `warpvec1` 补丁将 RIFE 光流坐标归一化中的切片和拼接改为广播除法，保留 FP32 光流和采样网格。使用 `v2-` 缓存命名空间隔离新图与旧引擎及验证标记。补丁可重复执行，上游布局不匹配时会停止安装；不会因此放宽 50 系的后端和精度策略。
+- 本机 RTX 4080 上，新旧引擎在已测 720p/1080p/4K 运动和暗场片段的 x2/x3/x4 对照 PSNR 约为 73-106 dB；1080p x3 两轮交替计算测速都约为每组 18 ms，未复现 Linux 上的明显提速。这些结果不代表所有视频和显卡都相同。RTX 首次冷启动初始化 GPU 库可能需要约 8-16 秒；已测 4K 档位切换约在 4.5 秒内恢复。
+- 系统没有启用 Windows 长路径时，建议放在较短的目录，例如 `D:\Apps\jellyfin`。新 PyTorch wheel 含有较深的许可证目录；安装器采用短暂存目录名和支持长路径的运行时复制，不修改主机注册表。
+- 默认安装结束会清理 `_downloads` 和临时解压目录。用 `-KeepDownloads` 保留完整 wheel，便于之后用 `-SkipDownloads` 切换后端。新版通过播放测试、确认不需要回退后，可以删除 `config/cache/rife-trt/` 下未分目录的旧缓存和 `v1-*` 目录。仍会用到的 `v2-*` 配置目录应保留，即使目前没有选用。
 - 更新本项目后重新运行 `install.ps1 install`，即可安装本项目最新验证过的弹幕版本。
 - 当前固定的弹幕版本包含 Shim 3 mpvtk 兼容修复：右侧弹幕图标仅在鼠标悬停时抢占强制左键绑定，因此按钮可以点击，同时不会阻断其他区域的 Shim HUD 操作。
 - RTX 50 系出现插值帧花屏时，先用 `install.ps1 status` 核对后端，切到 `-RifeTrtBackend rtx -RifePrecision mixed`。仍有异常可用 `-RifePrecision fp32` 或 `-RifeTrtBackend torch` 排查。

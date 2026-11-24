@@ -72,7 +72,7 @@ def main() -> int:
     parser.add_argument("--cache-dir", required=True)
     parser.add_argument("--namespace", required=True)
     args = parser.parse_args()
-    if not re.fullmatch(r"v1-[A-Za-z0-9._-]+", args.namespace):
+    if not re.fullmatch(r"v2-[A-Za-z0-9._-]+", args.namespace):
         parser.error("invalid RIFE cache namespace")
     if args.model != "4.26":
         parser.error("unsupported RIFE model")
@@ -124,9 +124,9 @@ def _build(args) -> None:
         fpsden=1,
         color=[512, 512, 512],
     )
-    base = core.std.SetFrameProps(base, _Matrix=1, _ColorRange=1)
+    base = core.std.SetFrameProps(base, _Matrix=1, _Range=int(vs.Range.RANGE_LIMITED))
     other = core.std.SetFrameProps(core.std.BlankClip(base, color=[544, 512, 512]),
-                                   _Matrix=1, _ColorRange=1)
+                                   _Matrix=1, _Range=int(vs.Range.RANGE_LIMITED))
     source = (base + other) * 12
     clip = run_rife_profile(
         source,

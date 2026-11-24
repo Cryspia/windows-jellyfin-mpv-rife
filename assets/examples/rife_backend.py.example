@@ -43,8 +43,8 @@ def profile() -> dict:
                 raise ValueError("installed TensorRT package versions changed")
         identity = "|".join(data[key] for key in ("bridge", "torch", "cuda", "gpu"))
         fingerprint = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
-        namespace = f'v1-{backend}-{data["version"]}-{data["precision"]}-{fingerprint}'
-        if (not re.fullmatch(r"v1-[A-Za-z0-9._-]+", namespace)
+        namespace = f'v2-{backend}-{data["version"]}-{data["precision"]}-{fingerprint}'
+        if (not re.fullmatch(r"v2-[A-Za-z0-9._-]+", namespace)
                 or namespace != data["namespace"]):
             raise ValueError("invalid cache namespace")
     except (OSError, ValueError, TypeError, KeyError, ImportError, RuntimeError) as exc:

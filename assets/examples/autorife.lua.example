@@ -41,7 +41,7 @@ do
         f:close()
     end
     if type(backend) ~= "table" or type(backend.namespace) ~= "string"
-        or not backend.namespace:match("^v1%-%w[%w._%-]*$")
+        or not backend.namespace:match("^v2%-%w[%w._%-]*$")
         or (backend.backend ~= "standard" and backend.backend ~= "rtx" and backend.backend ~= "torch")
         or (backend.precision ~= "mixed" and backend.precision ~= "fp32")
         or type(backend.gpu) ~= "string" or type(backend.version) ~= "string" then
@@ -207,10 +207,6 @@ local function validated_cache_dir_path()
     return utils.join_path(cache_dir_path(), ".validated")
 end
 
-local function model_requires_encode(model)
-    return model == "4.26" or model == "4.26-half" or model == "4.26-down1080"
-end
-
 local function trt_cache_has_engine(model)
     if not backend then return false, "invalid backend profile" end
     local widths, heights = cache_dimensions_for_model(model)
@@ -218,53 +214,31 @@ local function trt_cache_has_engine(model)
         return false, "source dimensions are not available"
     end
 
-    local scale_tokens = { "scale-1", "scale-1.0" }
-    if model == "4.26-half" then
-        scale_tokens = { "scale-0.5" }
+    local files = utils.readdir(cache_dir_path(), "files")
+    if not files then return false, "RIFE TensorRT cache directory is missing" end
+    local file_map = {}
+    for _, name in ipairs(files) do
+        file_map[name] = true
     end
 
-    local checked_any_dir = false
+    local scale = model == "4.26-half" and "0.5" or "1.0"
+    local precision = backend.precision == "mixed" and "fp16" or "fp32"
     local found_incomplete = false
-    local requires_encode = model_requires_encode(model)
-    for _, cache_dir in ipairs({ cache_dir_path() }) do
-        local files = utils.readdir(cache_dir, "files")
-        if files then
-            checked_any_dir = true
-            local file_map = {}
-            for _, name in ipairs(files) do
-                file_map[name] = true
-            end
-            for _, width in ipairs(widths) do
-                for _, height in ipairs(heights) do
-                    local dim_token = string.format("_%dx%d_", width, height)
-                    for _, scale_token in ipairs(scale_tokens) do
-                        for _, name in ipairs(files) do
-                            local suffix = "_ensemble-False_" .. backend.gpu .. "_trt-" .. backend.version .. ".ts"
-                            local precision = backend.precision == "mixed" and "_fp16_" or "_fp32_"
-                            if name:sub(-#suffix) == suffix and
-                                name:find("flownet_v4.26.pkl", 1, true) and
-                                name:find(dim_token, 1, true) and
-                                name:find(precision .. scale_token .. "_", 1, true) then
-                                if (not requires_encode) or file_map[name .. ".encode"] then
-                                    return true
-                                end
-                                found_incomplete = true
-                            end
-                        end
-                    end
-                end
+    for _, width in ipairs(widths) do
+        for _, height in ipairs(heights) do
+            local name = string.format("flownet_v4.26.pkl_%dx%d_%s_scale-%s_ensemble-False_%s_trt-%s.ts",
+                width, height, precision, scale, backend.gpu, backend.version)
+            if file_map[name] then
+                if file_map[name .. ".encode"] then return true end
+                found_incomplete = true
             end
         end
     end
-    if not checked_any_dir then
-        return false, "RIFE TensorRT cache directory is missing"
-    end
 
-    local scale_label = table.concat(scale_tokens, " or ")
     if found_incomplete then
-        return false, string.format("missing encode engine for %s (%s)", model, scale_label)
+        return false, string.format("missing encode engine for %s (scale-%s)", model, scale)
     end
-    return false, string.format("missing engine for %s (%s)", model, scale_label)
+    return false, string.format("missing engine for %s (scale-%s)", model, scale)
 end
 
 local function warn_missing_cache(reason)

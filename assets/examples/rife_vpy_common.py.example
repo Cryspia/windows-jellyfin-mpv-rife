@@ -120,10 +120,37 @@ def _cpu_rife(
     )
     out_format = _P10_FORMAT_BY_SUBSAMPLING[_output_subsampling(source)]
 
-    return core.resize.Bicubic(
-        clip,
-        format=out_format,
-    )
+    # RGB frames carry _Matrix=0. Restore the source color description at
+    # output cadence without requesting video_in frames during mpv setup.
+    metadata = core.std.Interleave([source] * factor_num)
+    if factor_den != 1:
+        metadata = core.std.SelectEvery(metadata, cycle=factor_den, offsets=0)
+    converted = {}
+
+    def restore_color(n, f):
+        matrix = int(f.props.get("_Matrix", 2))
+        if matrix == 2:
+            matrix = 1 if source.height >= 720 else 6
+        if "_Range" in f.props:
+            value = int(f.props["_Range"])
+            if value not in (int(vs.Range.RANGE_FULL), int(vs.Range.RANGE_LIMITED)):
+                raise vs.Error(f"RIFE CPU conversion: unsupported _Range={value}")
+            color_range = 0 if value == int(vs.Range.RANGE_FULL) else 1
+        else:
+            color_range = int(f.props.get("_ColorRange", 1))
+            if color_range not in (0, 1):
+                raise vs.Error(f"RIFE CPU conversion: unsupported _ColorRange={color_range}")
+        key = (matrix, color_range)
+        if key not in converted:
+            resized = core.resize.Bicubic(
+                clip, format=out_format, matrix=matrix,
+                range_s="full" if color_range == 0 else "limited",
+            )
+            converted[key] = core.std.CopyFrameProps(resized, metadata)
+        return converted[key]
+
+    template = core.std.BlankClip(clip, format=out_format)
+    return core.std.FrameEval(template, restore_color, prop_src=metadata, clip_src=[clip])
 
 
 def run_rife_profile(

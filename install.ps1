@@ -46,26 +46,30 @@ $PythonMpvJsonIpcVersion = "1.5.0"
 $PyWin32Version = "312"
 $VapourSynthVersion = "82"
 $VsrifeVersion = "5.7.0"
-$CertifiVersion = "2026.10.23"
+$CertifiVersion = "2026.11.20"
+$NumpyVersion = "2.5.5"
 $RequestsVersion = "2.34.2"
 $WebSocketClientVersion = "1.9.2"
 $PillowVersion = "13.0.0"
 $PythonZipUrl = "https://www.python.org/ftp/python/$PythonVersion/python-$PythonVersion-embed-amd64.zip"
 $GetPipUrl = "https://bootstrap.pypa.io/get-pip.py"
 $SevenZipUrl = "https://www.7-zip.org/a/7zr.exe"
-$FfmpegZipUrl = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
-$MpvBuildTag = "2026-11-06-9028187538"
-$MpvAssetName = "mpv-x86_64-20261106-git-9028187538.7z"
+$FfmpegVersion = "9.1"
+$FfmpegZipUrl = "https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-$FfmpegVersion-essentials_build.zip"
+$MpvBuildTag = "2026-11-23-35efcf53d5"
+$MpvAssetName = "mpv-x86_64-20261123-git-35efcf53d5.7z"
 $MpvAssetUrl = "https://github.com/zhongfly/mpv-winbuild/releases/download/$MpvBuildTag/$MpvAssetName"
 $DanmakuRef = "44035585fcbc35939b880a2a8b38b51bba62cb81"
 $DanmakuZipUrl = "https://github.com/Cryspia/mpv-dandanplay-danmaku/archive/$DanmakuRef.zip"
 $GoogleFontsRawBase = "https://raw.githubusercontent.com/google/fonts/main/ofl"
-$PyTorchCudaIndex = "https://download.pytorch.org/whl/test/cu130"
+$TorchCudaVersion = "13.4"
+$TorchCudaTag = "cu" + $TorchCudaVersion.Replace(".", "")
+$PyTorchCudaIndex = "https://download.pytorch.org/whl/$TorchCudaTag"
 $NvidiaPipIndex = "https://pypi.nvidia.com"
-$TorchVersion = "2.14.0"
-$TensorRtVersion = "11.1.0.106"
-$TensorRtRtxVersion = "1.6.1.120"
-$TorchTensorRtVersion = "2.14.0"
+$TorchVersion = "2.15.0"
+$TensorRtVersion = "11.4.0.106"
+$TensorRtRtxVersion = "1.7.1.116"
+$TorchTensorRtVersion = "2.15.0"
 $OriginalPath = $env:PATH
 $RifeProfilePath = Join-Path $MpvConfigDir "rife-backend.json"
 
@@ -437,7 +441,30 @@ function Get-NvidiaGpuGeneration {
 }
 
 
+function Update-VsrifeWarp {
+    Write-Step "Patching vsrife FP32 warp normalization (warpvec1)"
+    $path = Join-Path $PythonDir "Lib\site-packages\vsrife\warplayer.py"
+    if ($DryRun) { Write-Host "DRY-RUN: patch $path"; return }
+    $content = Read-Utf8Text $path
+    $old = '    tenFlow = torch.cat([tenFlow[:, 0:1] / tenFlow_div[0], tenFlow[:, 1:2] / tenFlow_div[1]], 1)'
+    $new = '    tenFlow = tenFlow / tenFlow_div.view(1, 2, 1, 1)'
+    $oldPattern = '(?m)^' + [regex]::Escape($old) + '(?=\r?$)'
+    $newPattern = '(?m)^' + [regex]::Escape($new) + '(?=\r?$)'
+    $oldCount = [regex]::Matches($content, $oldPattern).Count
+    $newCount = [regex]::Matches($content, $newPattern).Count
+    if (-not (($oldCount -eq 1 -and $newCount -eq 0) -or ($oldCount -eq 0 -and $newCount -eq 1)) -or
+        [regex]::Matches($content, '(?m)^    tenInput = tenInput\.to\(torch\.float\)\r?$').Count -ne 1 -or
+        [regex]::Matches($content, '(?m)^    tenFlow = tenFlow\.to\(torch\.float\)\r?$').Count -ne 1 -or
+        -not $content.Contains('align_corners=True).to(dtype)')) {
+        throw "vsrife $VsrifeVersion FP32 warp patch did not match $path"
+    }
+    if ($oldCount -eq 1) {
+        Write-Utf8NoBom -Path $path -Value ([regex]::Replace($content, $oldPattern, $new))
+    }
+}
+
 function Update-VsrifeTensorRtPrecision {
+    Update-VsrifeWarp
     Write-Step "Patching vsrife TensorRT precision policy"
     $vsrifeInit = Join-Path $PythonDir "Lib\site-packages\vsrife\__init__.py"
     if (-not (Test-Path $vsrifeInit)) {
@@ -559,12 +586,17 @@ function Install-Mpv {
 
 function Install-Ffmpeg {
     $ffmpegExe = Join-Path $ToolsDir "ffmpeg.exe"
-    if (Test-Path $ffmpegExe) {
-        Write-Step "Portable ffmpeg already exists"
-        return
+    $versionPattern = '^ffmpeg version ' + [regex]::Escape($FfmpegVersion) + '(?:[-\s]|$)'
+    if ((Test-Path $ffmpegExe) -and (Test-Path (Join-Path $ToolsDir "ffprobe.exe"))) {
+        $versionOutput = @(& $ffmpegExe -version 2>$null)
+        $installedVersion = $versionOutput | Select-Object -First 1
+        if ($LASTEXITCODE -eq 0 -and $installedVersion -match $versionPattern) {
+            Write-Step "Portable ffmpeg $FfmpegVersion already exists"
+            return
+        }
     }
-    Write-Step "Installing portable ffmpeg for test media conversion"
-    $zip = Join-Path $DownloadsDir "ffmpeg-release-essentials.zip"
+    Write-Step "Installing portable ffmpeg $FfmpegVersion for test media conversion"
+    $zip = Join-Path $DownloadsDir "ffmpeg-$FfmpegVersion-essentials_build.zip"
     Download-File $FfmpegZipUrl $zip
     $tmp = Join-Path $PortableDir "_ffmpeg_extract"
     if ((Test-Path $tmp) -and -not $DryRun) {
@@ -575,6 +607,11 @@ function Install-Ffmpeg {
         $bin = Get-ChildItem -Path $tmp -Recurse -Directory -Filter "bin" | Select-Object -First 1
         if (-not $bin) {
             throw "ffmpeg bin directory not found after extracting $zip"
+        }
+        $versionOutput = @(& (Join-Path $bin.FullName "ffmpeg.exe") -version 2>$null)
+        $downloadedVersion = $versionOutput | Select-Object -First 1
+        if ($LASTEXITCODE -ne 0 -or $downloadedVersion -notmatch $versionPattern) {
+            throw "Downloaded ffmpeg does not match pinned version $FfmpegVersion (exit ${LASTEXITCODE}): $downloadedVersion"
         }
         Copy-Item -Path (Join-Path $bin.FullName "ffmpeg.exe") -Destination $ToolsDir -Force
         Copy-Item -Path (Join-Path $bin.FullName "ffprobe.exe") -Destination $ToolsDir -Force
@@ -652,6 +689,7 @@ expected = {
     "vapoursynth": "$VapourSynthVersion",
     "vsrife": "$VsrifeVersion",
     "certifi": "$CertifiVersion",
+    "numpy": "$NumpyVersion",
     "requests": "$RequestsVersion",
     "websocket-client": "$WebSocketClientVersion",
     "pillow": "$PillowVersion",
@@ -672,7 +710,7 @@ function Test-CudaTorch {
     $code = @"
 import torch
 expected = "$TorchVersion"
-assert torch.__version__ == expected + "+cu130" and torch.version.cuda == "13.0", (torch.__version__, torch.version.cuda)
+assert torch.__version__ == expected + "+$TorchCudaTag" and torch.version.cuda == "$TorchCudaVersion", (torch.__version__, torch.version.cuda)
 assert torch.backends.cuda.is_built() and torch.cuda.is_available(), "CUDA unavailable"
 torch.ones(1, device="cuda")
 "@
@@ -801,7 +839,7 @@ function Write-RifeBackendProfile {
     try {
         $fingerprint = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity))).Replace("-", "").Substring(0, 16).ToLowerInvariant()
     } finally { $sha.Dispose() }
-    $namespace = "v1-$SelectedRifeBackend-$version-$SelectedRifePrecision-$fingerprint"
+    $namespace = "v2-$SelectedRifeBackend-$version-$SelectedRifePrecision-$fingerprint"
     $profile = [ordered]@{
         backend = $SelectedRifeBackend; version = $version; precision = $SelectedRifePrecision
         bridge = $bridge; torch = $torch; cuda = $cuda; gpu = $gpu; namespace = $namespace
@@ -810,13 +848,36 @@ function Write-RifeBackendProfile {
     Write-Step "RIFE backend $SelectedRifeBackend $version / $SelectedRifePrecision (Torch-TensorRT $bridge)"
 }
 
+function Get-CachedWheelRequirement {
+    param([string]$Name, [string]$Version)
+    $prefix = [regex]::Escape($Name.Replace("-", "_") + "-" + $Version)
+    $pattern = '^' + $prefix + '-(?:cp312|py3)-(?:cp312|none)-(?:win_amd64|any)\.whl$'
+    $wheel = Get-ChildItem -LiteralPath $DownloadsDir -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match $pattern } | Select-Object -First 1
+    if ($wheel) { return ('"{0}"' -f $wheel.FullName) }
+    return "$Name==$Version"
+}
+
+function Copy-PythonRuntime {
+    param([string]$Source, [string]$Destination)
+    $prefix = [IO.Path]::GetFullPath($PortableDir).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    foreach ($path in @($Source, $Destination)) {
+        if (-not [IO.Path]::GetFullPath($path).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Python runtime copy must stay inside portable: $path"
+        }
+    }
+    # PyTorch's bundled license paths can exceed MAX_PATH in a staging directory.
+    & robocopy.exe $Source $Destination /E /COPY:DAT /DCOPY:DAT /R:1 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Host
+    if ($LASTEXITCODE -ge 8) { throw "Python runtime copy failed with robocopy exit code $LASTEXITCODE" }
+}
+
 function Install-RifeBackendPackages {
     param([string]$PythonExe)
     $installed = Read-RifeBackendProfile
-    if (Test-TensorRtPackages $PythonExe) {
+    if ($installed -and $installed.namespace -like "v2-*" -and
+        (Test-CudaTorch $PythonExe) -and (Test-TensorRtPackages $PythonExe)) {
         Update-VsrifeTensorRtPrecision
-        if (($SelectedRifeBackend -eq "rtx" -and $installed.backend -ne "rtx") -or
-            ($installed -and $installed.precision -ne $SelectedRifePrecision)) {
+        if ($installed.backend -ne $SelectedRifeBackend -or $installed.precision -ne $SelectedRifePrecision) {
             Test-RifeBackendInference $PythonExe
         }
         Write-RifeBackendProfile $PythonExe
@@ -826,13 +887,17 @@ function Install-RifeBackendPackages {
     # Both distributions install torch_tensorrt into the same path. Stage the
     # replacement so pip or GPU self-test failure leaves the original intact.
     $original = $PythonDir
-    $stage = Join-Path $PortableDir ("_python-stage-" + [Guid]::NewGuid().ToString("N"))
-    $backup = "$stage-backup"
+    # Keep pip's deeply nested bundled licenses below MAX_PATH on stock Windows.
+    do {
+        $id = [Guid]::NewGuid().ToString("N").Substring(0, 8)
+        $stage = Join-Path $PortableDir ("_p" + $id)
+        $backup = Join-Path $PortableDir ("_b" + $id)
+    } while ((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $backup))
     $committed = $false
     $previousProfile = if (Test-Path $RifeProfilePath) { Read-Utf8Text $RifeProfilePath }
     Write-Step "Staging mutually exclusive RIFE backend: $SelectedRifeBackend"
     try {
-        Copy-Item -LiteralPath $original -Destination $stage -Recurse -Force
+        Copy-PythonRuntime $original $stage
         $script:PythonDir = $stage
         $stagedExe = Join-Path $stage "python.exe"
         Set-PortablePythonEnvironment
@@ -842,16 +907,34 @@ function Install-RifeBackendPackages {
         if ($packages.Count) {
             Invoke-Logged $stagedExe (@("-m", "pip", "uninstall", "-y") + $packages)
         }
+        if (-not (Test-CudaTorch $stagedExe)) {
+            Write-Step "Installing CUDA PyTorch $TorchVersion in staged runtime"
+            $torchArgs = @(
+                "-m", "pip", "install", "--no-cache-dir", "--force-reinstall",
+                "--find-links", ('"{0}"' -f $DownloadsDir),
+                "--index-url", $PyTorchCudaIndex,
+                "--extra-index-url", "https://pypi.org/simple",
+                (Get-CachedWheelRequirement "torch" "$TorchVersion+$TorchCudaTag"),
+                "setuptools<82"
+            )
+            if ($SkipDownloads) { $torchArgs += "--no-index" }
+            Invoke-Logged $stagedExe $torchArgs
+        }
         if ($SelectedRifeBackend -ne "torch") {
             $runtime, $version = if ($SelectedRifeBackend -eq "rtx") { "tensorrt-rtx", $TensorRtRtxVersion }
                 else { "tensorrt", $TensorRtVersion }
-            $args = @("-m", "pip", "install", "--extra-index-url", $PyTorchCudaIndex, "--extra-index-url", $NvidiaPipIndex,
-                "$runtime==$version", "${runtime}-cu13==$version", "${runtime}-cu13-bindings==$version",
-                "${runtime}-cu13-libs==$version", "torch-${runtime}==$TorchTensorRtVersion", "torch==$TorchVersion+cu130")
-            if ($SkipDownloads) { $args += @("--no-index", "--find-links", ('"{0}"' -f $DownloadsDir)) }
+            $requirements = @("$runtime==$version", "${runtime}-cu13==$version", "${runtime}-cu13-bindings==$version",
+                "${runtime}-cu13-libs==$version", "torch-${runtime}==$TorchTensorRtVersion", "torch==$TorchVersion+$TorchCudaTag")
+            $requirements = @($requirements | ForEach-Object {
+                $name, $requiredVersion = $_ -split "==", 2
+                Get-CachedWheelRequirement $name $requiredVersion
+            })
+            $args = @("-m", "pip", "install", "--find-links", ('"{0}"' -f $DownloadsDir),
+                "--extra-index-url", $PyTorchCudaIndex, "--extra-index-url", $NvidiaPipIndex) + $requirements
+            if ($SkipDownloads) { $args += "--no-index" }
             Invoke-Logged $stagedExe $args
         }
-        if (-not (Test-TensorRtPackages $stagedExe -ShowOutput)) {
+        if (-not ((Test-CudaTorch $stagedExe -ShowOutput) -and (Test-TensorRtPackages $stagedExe -ShowOutput))) {
             throw "TensorRT package isolation/import check failed for $SelectedRifeBackend."
         }
         Invoke-Logged $stagedExe @("-m", "pip", "check")
@@ -881,7 +964,8 @@ function Install-RifeBackendPackages {
                 if ($item.Parent.FullName -eq $PortableDir -and
                     -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
                     ($path -ne $backup -or $committed)) {
-                    Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction SilentlyContinue
+                    $cleanupPath = if ($PSVersionTable.PSVersion.Major -lt 6) { '\\?\' + $item.FullName } else { $item.FullName }
+                    Remove-Item -LiteralPath $cleanupPath -Recurse -Force -ErrorAction SilentlyContinue
                 }
             }
         }
@@ -911,6 +995,7 @@ function Install-PythonPackages {
             "vapoursynth==$VapourSynthVersion",
             "vsrife==$VsrifeVersion",
             "certifi==$CertifiVersion",
+            "numpy==$NumpyVersion",
             "requests==$RequestsVersion",
             "websocket-client==$WebSocketClientVersion",
             "pillow==$PillowVersion",
@@ -920,20 +1005,7 @@ function Install-PythonPackages {
         Invoke-Logged $pythonExe (@("-m", "pip", "install", "--upgrade") + $packages)
     }
 
-    if (Test-CudaTorch $pythonExe) {
-        Write-Step "CUDA PyTorch $TorchVersion already works"
-    } else {
-        Write-Step "Installing CUDA PyTorch $TorchVersion for Windows"
-        Remove-StalePipUninstallDirs
-        Invoke-Logged $pythonExe @(
-            "-m", "pip", "install",
-            "--no-cache-dir",
-            "--force-reinstall",
-            "--index-url", $PyTorchCudaIndex,
-            "torch==$TorchVersion"
-        )
-    }
-
+    Remove-StalePipUninstallDirs
     Install-RifeBackendPackages $pythonExe
 }
 
@@ -2587,7 +2659,7 @@ from rife_vpy_common import _cpu_rife, run_rife_profile
 info = profile()
 core = vs.core
 base = core.std.BlankClip(width=$Width, height=$Height, format=vs.YUV420P10, length=1, fpsnum=24, fpsden=1, color=[512, 512, 512])
-base = core.std.SetFrameProps(base, _Matrix=1, _ColorRange=1)
+base = core.std.SetFrameProps(base, _Matrix=1, _Range=int(vs.Range.RANGE_LIMITED))
 clip = (base + core.std.BlankClip(base, color=[544, 512, 512], keep=True)) * 160
 args = dict(model="$Model", scale=$Scale, factor_num=$Factor, factor_den=1)
 

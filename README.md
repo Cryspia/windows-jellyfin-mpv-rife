@@ -81,7 +81,7 @@ Generated launchers:
 
 The portable root keeps only double-click entry points; maintenance scripts live under `jellyfin-mpv-shim-portable/scripts/`. The installer prefers generating Start/taskbar-pinnable `.exe` launchers with the system .NET C# compiler; if the target machine has no compiler, it automatically falls back to `.bat` launchers. Windows 10/11 protects default-app selection, so the installer does not silently take over video file associations. To make this portable MPV the default player, run `scripts/register-mpv-file-association.bat`, then choose `MPV Portable` in Settings > Apps > Default apps, or right-click a video file and use Open with > Choose another app.
 
-The installer pins Jellyfin MPV Shim 3.3.0, Jellyfin API Client 1.21.0, python-mpv-jsonipc 1.5.0, VapourSynth R82, PyTorch 2.14.0 CUDA 13.0, and vsrife 5.7.0. The standard RIFE backend uses Torch-TensorRT 2.14.0 and TensorRT 11.1.0.106. mpv is pinned to a project-tested zhongfly Windows build tag; rerunning the installer upgrades an existing older mpv instead of downloading only when the executable is missing.
+The installer pins mpv 0.42.0-228 (zhongfly build `2026-11-23-35efcf53d5`), Jellyfin MPV Shim 3.3.0, Jellyfin API Client 1.21.0, python-mpv-jsonipc 1.5.0, VapourSynth R82, PyTorch 2.15.0 CUDA 13.4, and vsrife 5.7.0. The standard RIFE backend uses Torch-TensorRT 2.15.0 and TensorRT 11.4.0.106; TensorRT 11.5 is outside that bridge's supported dependency range. NumPy is pinned to 2.5.5, certifi to 2026.11.20, and ffmpeg to 9.1. Rerunning the installer upgrades older mpv and ffmpeg binaries. CUDA wheels use the official stable PyTorch index. Python remains on 3.12.10 to match the bundled CPython 3.12 Krig extension.
 
 Shim uses its `large` network-buffer preset by default (20 seconds, up to 400 MiB) to absorb short stalls from remote Jellyfin servers or reverse proxies. Its health-check interval uses the upstream 3.3 default of 300 seconds so a server returning repeated 502/503 responses does not keep the client in near-continuous failed requests. Both settings remain editable in the Shim UI.
 
@@ -120,6 +120,8 @@ This can make 4K 24fps x4 viable on the tested RTX 4080, but real frames also pa
 
 `auto` selects TensorRT-RTX mixed precision on detected RTX 50-series GPUs and standard TensorRT mixed precision on other GPUs unless a supported profile is already installed. On RTX 50-series, use FP32 for the standard TensorRT fallback. PyTorch CUDA is also available as a diagnostic fallback.
 
+The updated standard and RTX profiles were both installed and playback-tested on the local RTX 4080. The 1080p RIFE 4.26 x3 compute means were approximately 18.32 and 18.82 ms per source-frame group, respectively (not end-to-end rendering time), so standard TRT remains the default on that GPU. A downstream RTX 5090 D had confirmed the previous RTX stack; that result does not replace hardware validation of these new versions on RTX 50-series.
+
 Close mpv and stop Shim before switching:
 
 ```powershell
@@ -128,7 +130,7 @@ Close mpv and stop Shim before switching:
 .\install.ps1 install -RifeTrtBackend torch
 ```
 
-`rtx` uses Torch-TensorRT-RTX 2.14.0 and TensorRT-RTX 1.6.1.120. Standard TensorRT mixed precision can corrupt interpolated frames on Blackwell. The second command selects standard TensorRT with FP32 inputs and TF32 disabled; the third uses PyTorch CUDA inference without TensorRT. `mixed` uses FP16 inputs and allows FP32 layers; it does not guarantee correct output with every engine.
+`rtx` uses Torch-TensorRT-RTX 2.15.0 and TensorRT-RTX 1.7.1.116. Standard TensorRT mixed precision can corrupt interpolated frames on Blackwell. The second command selects standard TensorRT with FP32 inputs and TF32 disabled; the third uses PyTorch CUDA inference without TensorRT. `mixed` uses FP16 inputs and allows FP32 layers; it does not guarantee correct output with every engine.
 
 The installer tests a backend switch in a temporary Python copy before replacing the active runtime. Standard and RTX bindings are never installed together. `install.ps1 status` reports the active backend and precision; do not edit the generated `config/mpv/rife-backend.json` to switch. Engines and validation markers are separated under `config/cache/rife-trt/` by backend, versions, precision, and GPU. Unversioned legacy caches are ignored. The optional benchmark writes a separate JSON report for each profile under `config/logs/`; rerun it after switching to tune the frame-rate limits.
 
@@ -229,7 +231,11 @@ The host must still provide the NVIDIA driver and enabled RTX Video Super Resolu
 ## Maintenance Notes
 
 - `install.ps1 install` is idempotent and can be rerun to update or patch the portable runtime.
-- Successful installs clean `_downloads` and temporary extraction directories by default. Use `-KeepDownloads` while debugging installer issues.
+- PyTorch and its TensorRT backend are staged and GPU-tested together before replacing the Python runtime. Version/ABI-matched wheels in `_downloads` are reused explicitly. Upgrading PyTorch, CUDA, or TensorRT selects a new engine-cache namespace; the installer precompiles common sizes unless `-SkipRifeTrtPrecompile` is used. Do not copy engines from the old namespace into the new one.
+- The `warpvec1` patch replaces RIFE warp normalization slicing/concatenation with broadcast division while retaining FP32 flow and sampling grids. Its `v2-` cache namespace isolates the optimized graph from older engines and validation markers. The patch is idempotent and rejects unexpected upstream layouts; it does not relax the RTX 50-series backend/precision policy.
+- On the local RTX 4080, old/new engine comparisons at x2/x3/x4 measured approximately 73-106 dB PSNR across the tested 720p/1080p/4K motion and dark scenes. Two alternating 1080p x3 compute comparisons were effectively unchanged at about 18 ms per group: the Linux performance gain was not reproduced on this Windows machine. These measurements do not guarantee every video or GPU behaves identically. Cold RTX startup can take roughly 8-16 seconds while GPU libraries initialize; the tested 4K profile switches resumed within about 4.5 seconds.
+- Keep the project path reasonably short, for example `D:\Apps\jellyfin`, when Windows long paths are disabled. New PyTorch wheels include deeply nested license paths. Installation uses short staging names and long-path-capable runtime copying without changing the host's registry.
+- Successful installs clean `_downloads` and temporary extraction directories by default. Use `-KeepDownloads` to retain complete wheels for backend switches with `-SkipDownloads`. Once the upgraded runtime passes playback tests and you no longer need to roll back, you can remove unversioned or `v1-*` caches under `config/cache/rife-trt/`. Keep the `v2-*` directories for profiles you still use, even when they are not currently selected.
 - Update this project and rerun `install.ps1 install` to install its latest tested danmaku revision.
 - The pinned danmaku revision includes the Shim 3 mpvtk compatibility fix: the right-edge danmaku icon claims the forced left-click binding only while hovered, so it remains clickable without blocking the Shim HUD elsewhere.
 - If interpolated frames are corrupted on an RTX 50-series GPU, check `install.ps1 status` and select `-RifeTrtBackend rtx -RifePrecision mixed`. If RTX still produces artifacts, test `-RifePrecision fp32` or `-RifeTrtBackend torch`.

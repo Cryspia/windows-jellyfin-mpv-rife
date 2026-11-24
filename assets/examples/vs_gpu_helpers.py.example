@@ -37,7 +37,7 @@ Limitations
   has always operated on PQ-encoded RGB, not linearized light.
 - Both limited (TV) and full (PC) ranges are supported. Game
   streaming, NVENC captures, and screen recordings often use full-range
-  YUV; `rife_yuv` reads `_ColorRange` from each source frame.
+  YUV; `rife_yuv` reads `_Range` (or legacy `_ColorRange`) from each source frame.
 """
 
 from __future__ import annotations
@@ -574,13 +574,19 @@ def rife_yuv(
         if color_range is not None:
             frame_range = color_range
         else:
-            try:
+            if "_Range" in src_frame.props:
+                r = int(src_frame.props["_Range"])
+                frame_range = {
+                    int(vs.Range.RANGE_FULL): "full",
+                    int(vs.Range.RANGE_LIMITED): "limited",
+                }.get(r)
+                prop_name = "_Range"
+            else:
                 r = int(src_frame.props.get("_ColorRange", 1))
-            except Exception:
-                r = 1
-            frame_range = _RANGE_FROM_PROP.get(r)
+                frame_range = _RANGE_FROM_PROP.get(r)
+                prop_name = "_ColorRange"
             if frame_range is None:
-                raise vs.Error(f"rife_yuv: unsupported _ColorRange={r}")
+                raise vs.Error(f"rife_yuv: unsupported {prop_name}={r}")
         if frame_range not in _RANGE_CONSTS_10:
             raise vs.Error(f"rife_yuv: unsupported color_range={frame_range}")
         return matrix, frame_range
