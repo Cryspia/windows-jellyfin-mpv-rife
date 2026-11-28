@@ -183,6 +183,10 @@ jellyfin-mpv-shim-portable/config/cache/danmaku/
 
 它支持 Jellyfin metadata 自动匹配、文件名匹配、手动搜索、别名记忆、密度/透明度/字号/速度/显示区域/繁简转换/去重/时间偏移等面板设置。
 
+上游安装包初始化 `danmaku-config.json` 时提供两条线路，不覆盖已有设置：[Kaloscope](https://github.com/kaloscope/danmaku)（`api_base`，`https://danmaku.kaloscope.org`）和 [Izumiko/Jellyfin-Danmaku](https://github.com/Izumiko/Jellyfin-Danmaku/tree/HEAD/worker)（`cors_proxy`，`https://ddplay-api.930524.xyz/cors/`）。感谢两个项目提供弹弹 Play 的代签和缓存。没有官方凭据时优先用 Kaloscope，遇到临时故障才回退到 CORS；正常返回空结果不会换线路。有官方凭据时，自动模式只用官方直连。
+
+启动前可在 PowerShell 设置 `$env:DANMAKU_API_ROUTE = 'cors'` 固定原代理。其余选项为 `kaloscope`、`api`（配置的 API 地址）、`direct` 或默认的 `auto`。从同一个窗口启动 mpv 或 Shim；已运行的 Shim 需要重启才能继承变量。将 `api_base` 设为 `""`，自动模式下就只保留 CORS 这一条代理线路。其他自定义 API 地址使用独立分集匹配缓存，不跨库回退。
+
 针对 Shim 3 的 `mpvtk` 播放界面，安装器会加入外部模态界面桥接。`Shift+F10` 和 `Ctrl+F10` 使用项目专用的强制绑定；弹幕设置面板、搜索输入框或结果选择器打开期间，mpvtk 位图 HUD 会临时让出显示层，确保 ASS/console 界面可见；关闭后自动恢复正常的 HUD 唤醒控制。
 
 ## 目录结构

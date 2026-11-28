@@ -183,6 +183,10 @@ jellyfin-mpv-shim-portable/config/cache/danmaku/
 
 Features include Jellyfin metadata matching, filename matching, manual search, smart aliases, density/opacity/font-size/speed/area controls, traditional-simplified conversion, deduplication, source filtering, and per-episode time offsets.
 
+The upstream bundle seeds both proxy addresses in `danmaku-config.json` without overwriting existing settings: [Kaloscope](https://github.com/kaloscope/danmaku) (`api_base`, `https://danmaku.kaloscope.org`) and [Izumiko/Jellyfin-Danmaku](https://github.com/Izumiko/Jellyfin-Danmaku/tree/HEAD/worker) (`cors_proxy`, `https://ddplay-api.930524.xyz/cors/`). Both projects provide caching and request signing for DandanPlay. Without official credentials, the helper tries Kaloscope first and falls back to CORS on transient errors. A valid empty result does not cause failover. With official credentials, automatic mode uses only the official API.
+
+Set `$env:DANMAKU_API_ROUTE = 'cors'` in PowerShell before launching to force the original proxy, or choose `kaloscope`, `api` (configured API base), `direct`, or `auto` (default). Start mpv or Shim from that shell; a running Shim must be restarted to inherit the variable. Set `api_base` to `""` to keep only CORS available in automatic proxy mode. Unrelated custom API bases use separate episode-match caches and do not fall back to another catalog.
+
 For Shim 3's `mpvtk` playback UI, the installer adds a small external-modal bridge. `Shift+F10` and `Ctrl+F10` are forced project bindings; while the danmaku settings panel, search input, or result picker is open, the mpvtk bitmap HUD temporarily yields so the ASS/console UI remains visible. Closing the modal restores the normal HUD wake controls.
 
 ## Project Layout
