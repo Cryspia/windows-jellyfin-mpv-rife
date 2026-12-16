@@ -341,6 +341,7 @@ function Initialize-Config {
         rife_chroma_upsample = "krig"
         rife_output_subsampling = "auto"
         enable_vsr = "yes"
+        enable_rtx_hdr = "yes"
         enable_4k_downsample_vsr = "no"
         allow_runtime_trt_build = "no"
         trt_cache_build = "background"
@@ -2906,9 +2907,13 @@ mp.register_event("shutdown", emit_stats)
     }
     $vf = "@rife:vapoursynth=file=~~/$vpyName" + ":buffered-frames=12:concurrent-frames=4"
     $vsrScale = Get-RenderBenchmarkVsrScale $Width $Height -DownsampleTo1080:$DownsampleTo1080 -RefreshInfo $RefreshInfo
+    $useRtxHdr = (Get-RuntimeConfigMap)["enable_rtx_hdr"] -notin @("no", "false", "0", "off")
     if ($vsrScale) {
         $vf += ",@vsr:d3d11vpp=scale=$vsrScale" + ":scaling-mode=nvidia"
+    } elseif ($useRtxHdr) {
+        $vf += ",@vsr:d3d11vpp=scale=1"
     }
+    if ($useRtxHdr) { $vf += ":nvidia-true-hdr=yes" }
 
     $args = @(
         "--config-dir=$renderConfigDir",

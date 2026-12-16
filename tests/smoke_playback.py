@@ -17,6 +17,7 @@ def main():
     parser.add_argument("--seconds", type=float, default=5)
     parser.add_argument("--switches", type=int, default=0)
     parser.add_argument("--no-rife", action="store_true")
+    parser.add_argument("--expect-rtx-hdr", action="store_true")
     parser.add_argument("--expect-no-rife", action="store_true")
     parser.add_argument("--wait-rife-timeout", type=float, default=0)
     args = parser.parse_args()
@@ -144,10 +145,19 @@ def main():
         request("keypress", "F8")
         time.sleep(1)
         vsr_off = request("get_property", "vf")
-        assert not any(f.get("label") == "vsr" for f in vsr_off), vsr_off
+        for f in vsr_off:
+            if f.get("label") == "vsr":
+                assert f["params"].get("nvidia-true-hdr") == "yes", vsr_off
+                assert float(f["params"]["scale"]) == 1 and "scaling-mode" not in f["params"], vsr_off
         request("keypress", "F8")
         time.sleep(1)
         vsr_on = request("get_property", "vf")
+        if args.expect_rtx_hdr:
+            for chain in (states[0]["vf"], vsr_off, vsr_on):
+                vpp = [f for f in chain if f.get("label") == "vsr"]
+                assert len(vpp) == 1 and vpp[0]["params"].get("nvidia-true-hdr") == "yes", chain
+            for output in (states[0]["video-out-params"], request("get_property", "video-out-params")):
+                assert output["gamma"] == "pq" and output["primaries"] == "bt.2020", output
         request("screenshot-to-file", str(screenshot), "window")
         from PIL import Image, ImageStat
         with Image.open(screenshot) as image:

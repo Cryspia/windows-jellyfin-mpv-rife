@@ -3,7 +3,7 @@ local msg = require("mp.msg")
 local utils = require("mp.utils")
 
 local applying = false
-local last_scale = nil
+local hdr_enabled = true
 local vsr_enabled = true
 
 local function current_script_dir()
@@ -63,6 +63,7 @@ end
 local function initialize_runtime_flags()
     local conf = read_runtime_conf()
     vsr_enabled = bool_enabled(conf.enable_vsr, true)
+    hdr_enabled = bool_enabled(conf.enable_rtx_hdr, true)
 end
 
 local function read_target_dims()
@@ -103,15 +104,6 @@ local function autovsr()
     local pixfmt = mp.get_property_native("video-params/hw-pixelformat") or mp.get_property_native("video-params/pixelformat")
     local vf = mp.get_property("vf")
 
-    if not vsr_enabled then
-        if has_vsr(vf) then
-            applying = true
-            mp.commandv("vf", "remove", "@vsr")
-            last_scale = nil
-            applying = false
-        end
-        return
-    end
 
     if not video_width or not video_height then
         return
@@ -138,34 +130,32 @@ local function autovsr()
 
     local source_is_1080p_or_lower = video_width <= 1920 and video_height <= 1080
     local scale = compute_fit_scale(effective_width, effective_height, display_width, display_height)
-    if (source_is_1080p_or_lower or downsampled_rife) and scale > 1.0 and (downsampled_rife or supported_format(pixfmt)) then
-        if has_vsr(vf) and last_scale == scale then
-            return
-        end
-        applying = true
-        if has_vsr(vf) then
-            mp.commandv("vf", "remove", "@vsr")
-        end
-        msg.info(string.format(
-            "NVIDIA VSR: source %dx%d, target %dx%d, scale %.1fx",
-            effective_width, effective_height, display_width, display_height, scale))
-        mp.commandv("vf", "append", "@vsr:d3d11vpp=scale=" .. scale .. ":scaling-mode=nvidia")
-        last_scale = scale
-        applying = false
+    local compatible = downsampled_rife or supported_format(pixfmt)
+    local upscale = compatible and vsr_enabled and (source_is_1080p_or_lower or downsampled_rife) and scale > 1
+    local gamma = mp.get_property("video-params/gamma")
+    local hdr = compatible and hdr_enabled and gamma ~= nil and gamma ~= "pq" and gamma ~= "hlg"
+    if not upscale then scale = 1 end
+
+    -- Compare the live filter, since F9 can remove and rebuild the chain.
+    local current
+    for _, filter in ipairs(mp.get_property_native("vf") or {}) do
+        if filter.label == "vsr" then current = filter.params end
+    end
+    if current and (upscale or hdr) and tonumber(current.scale) == scale
+        and (current["nvidia-true-hdr"] == "yes") == hdr
+        and (current["scaling-mode"] == "nvidia") == upscale then
         return
     end
-
-    if has_vsr(vf) and video_height > 1080 then
-        return
+    applying = true
+    if has_vsr(vf) then mp.commandv("vf", "remove", "@vsr") end
+    if upscale or hdr then
+        local spec = "@vsr:d3d11vpp=scale=" .. scale
+        if upscale then spec = spec .. ":scaling-mode=nvidia" end
+        if hdr then spec = spec .. ":nvidia-true-hdr=yes" end
+        msg.info("NVIDIA video: " .. spec)
+        mp.commandv("vf", "append", spec)
     end
-
-    if has_vsr(vf) then
-        applying = true
-        mp.commandv("vf", "remove", "@vsr")
-        last_scale = nil
-        msg.info("NVIDIA VSR: disabled for current source/target")
-        applying = false
-    end
+    applying = false
 end
 
 local function schedule_autovsr()
@@ -177,20 +167,8 @@ end
 
 local function toggle_vsr()
     vsr_enabled = not vsr_enabled
-    if not vsr_enabled then
-        if has_vsr(mp.get_property("vf")) then
-            applying = true
-            mp.commandv("vf", "remove", "@vsr")
-            applying = false
-        end
-        last_scale = nil
-        mp.osd_message("NVIDIA VSR: off", 1.5)
-        msg.info("NVIDIA VSR manually disabled")
-    else
-        mp.osd_message("NVIDIA VSR: on", 1.5)
-        msg.info("NVIDIA VSR manually enabled")
-        schedule_autovsr()
-    end
+    mp.osd_message("NVIDIA VSR: " .. (vsr_enabled and "on" or "off"), 1.5)
+    schedule_autovsr()
 end
 
 initialize_runtime_flags()
@@ -201,6 +179,7 @@ mp.observe_property("width", "native", schedule_autovsr)
 mp.observe_property("height", "native", schedule_autovsr)
 mp.observe_property("video-params/pixelformat", "native", schedule_autovsr)
 mp.observe_property("video-params/hw-pixelformat", "native", schedule_autovsr)
+mp.observe_property("video-params/gamma", "native", schedule_autovsr)
 mp.observe_property("vf", "native", schedule_autovsr)
 mp.register_event("video-reconfig", schedule_autovsr)
 mp.register_event("file-loaded", schedule_autovsr)

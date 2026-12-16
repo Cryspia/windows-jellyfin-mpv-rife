@@ -435,43 +435,6 @@ local function display_refresh(conf)
     return number_or_nil(conf.display_refresh) or number_or_nil(os.getenv("RIFE_DISPLAY_REFRESH")) or mp.get_property_native("display-fps") or 60
 end
 
-local function display_size(conf, source_width, source_height)
-    local cw = number_or_nil(conf.vsr_target_w)
-    local ch = number_or_nil(conf.vsr_target_h)
-    if cw and ch then
-        return cw, ch
-    end
-    local ew = number_or_nil(os.getenv("VSR_TARGET_W"))
-    local eh = number_or_nil(os.getenv("VSR_TARGET_H"))
-    if ew and eh then
-        return ew, eh
-    end
-    local dw = mp.get_property_native("display-width")
-    local dh = mp.get_property_native("display-height")
-    if dw and dh then
-        return dw, dh
-    end
-    return source_width, source_height
-end
-
-local function downsample_vsr_scale(conf)
-    local source_width = mp.get_property_native("width")
-    local source_height = mp.get_property_native("height")
-    if not source_width or not source_height or source_height <= 1080 then
-        return nil
-    end
-    local effective_height = 1080
-    local effective_width = math.floor((source_width * effective_height) / source_height)
-    if effective_width % 2 == 1 then
-        effective_width = effective_width - 1
-    end
-    local target_width, target_height = display_size(conf, source_width, source_height)
-    local scale = math.min(target_width / effective_width, target_height / effective_height)
-    scale = math.floor(scale * 10) / 10
-    if scale > 4.0 then scale = 4.0 end
-    if scale <= 1.0 then return nil end
-    return scale
-end
 
 local function choose_factor(conf)
     local fps = mp.get_property_native("container-fps") or mp.get_property_native("estimated-vf-fps")
@@ -584,15 +547,6 @@ apply = function()
         -- frames, otherwise odd aspect-ratio videos request the wrong TRT
         -- engine size and the VapourSynth filter fails.
         pcall(mp.commandv, "vf", "remove", "@vsr")
-        if model == "4.26-down1080" then
-            local vsr_scale = downsample_vsr_scale(conf)
-            if vsr_scale then
-                mp.add_timeout(0.25, function()
-                    mp.commandv("vf", "append", "@vsr:d3d11vpp=scale=" .. vsr_scale .. ":scaling-mode=nvidia")
-                    msg.info(string.format("NVIDIA VSR: downsampled RIFE scale %.1fx", vsr_scale))
-                end)
-            end
-        end
         msg.info(string.format("RIFE: %s x%d enabled (%s, buffered=%d, concurrent=%d)", model, factor, reason, buffered_frames, concurrent_frames))
         mp.osd_message(string.format("RIFE: %s x%d [%s/%s]", model, factor, backend.backend, backend.precision), 1.5)
     else

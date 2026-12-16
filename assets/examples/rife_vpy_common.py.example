@@ -37,7 +37,8 @@ def _output_subsampling(source: vs.VideoNode, *, allow_auto: bool = False) -> st
         # NVIDIA d3d11vpp can advertise xv30 upload support but fail to create
         # its output view for RIFE's YUV444P10 frames. Keep the Krig RGB input
         # reconstruction, then return a VSR-compatible 4:2:0 surface.
-        if conf.get("enable_vsr", "yes").lower() not in ("no", "false", "0", "off"):
+        if any(conf.get(key, "yes").lower() not in ("no", "false", "0", "off")
+               for key in ("enable_vsr", "enable_rtx_hdr")):
             return "420"
         return "auto"
     if value == "auto":
