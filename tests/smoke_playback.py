@@ -18,6 +18,7 @@ def main():
     parser.add_argument("--switches", type=int, default=0)
     parser.add_argument("--no-rife", action="store_true")
     parser.add_argument("--expect-rtx-hdr", action="store_true")
+    parser.add_argument("--expect-hdr-output", choices=("pq", "scrgb"))
     parser.add_argument("--expect-no-rife", action="store_true")
     parser.add_argument("--wait-rife-timeout", type=float, default=0)
     args = parser.parse_args()
@@ -77,7 +78,7 @@ def main():
         while True:
             try:
                 return {key: request("get_property", key) for key in (
-                    "time-pos", "vf", "estimated-vf-fps", "video-out-params",
+                    "time-pos", "vf", "estimated-vf-fps", "video-out-params", "video-target-params",
                     "frame-drop-count", "decoder-frame-drop-count")}
             except RuntimeError as exc:
                 if "property unavailable" not in str(exc) or time.monotonic() >= deadline:
@@ -112,6 +113,12 @@ def main():
         startup_seconds = time.monotonic() - started
         time.sleep(args.seconds)
         states = [snapshot()]
+        if args.expect_hdr_output:
+            target = states[0]["video-target-params"]
+            if args.expect_hdr_output == "scrgb":
+                assert target["pixelformat"] == "rgba16hf" and target["gamma"] == "scrgb", target
+            else:
+                assert target["gamma"] == "pq" and target["primaries"] == "bt.2020", target
         switch_seconds = []
         assert states[0]["time-pos"] != first["time-pos"], "Playback stopped advancing"
         active = any(f.get("label") == "rife" for f in states[0]["vf"])

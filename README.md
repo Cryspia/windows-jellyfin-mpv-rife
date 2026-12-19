@@ -167,6 +167,12 @@ Local VSR format testing showed that mpv's D3D11 path accepts the YUV outputs us
 
 If the installer cannot confirm the registry state for NVIDIA VSR, it warns you to check NVIDIA App / Control Panel. It does not silently fall back to another upscaling path.
 
+### HDR Output Mode
+
+Set `hdr_output_mode` in `config/mpv/runtime.conf` and restart mpv. The default `auto` keeps mpv's existing behavior. Choose `pq` to request PQ, or try `scrgb` if fullscreen playback looks washed out or contrast changes with cursor movement. The cause is unconfirmed. Linear scRGB uses RGBA16F buffers, increasing VRAM and bandwidth use without changing the RIFE model, inference precision, RTX Video HDR or VSR switches.
+
+Install and benchmark with `./install.ps1 install -HdrOutputMode scrgb -BenchmarkRifeRuntime`. Omitting `-HdrOutputMode` preserves the existing choice. Use `-HdrOutputMode auto` to reset it.
+
 ## Danmaku
 
 Danmaku is provided by [Cryspia/mpv-dandanplay-danmaku](https://github.com/Cryspia/mpv-dandanplay-danmaku). The installer pins a tested upstream revision and installs it into:

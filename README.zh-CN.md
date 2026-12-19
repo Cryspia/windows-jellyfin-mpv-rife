@@ -167,6 +167,12 @@ VSR 倍率按实际显示区域计算：使用 `min(display_width/source_width, 
 
 如果安装器不能确认系统 VSR 注册表状态，只会提示你检查 NVIDIA App / Control Panel，不会静默 fallback 到其他超分路径。
 
+### HDR 输出模式
+
+在 `config/mpv/runtime.conf` 设置 `hdr_output_mode=auto|pq|scrgb`（三选一），重启 mpv 生效。默认 `auto` 保留 mpv 原有选择；`pq` 指定 PQ；若全屏时画面发白、移动鼠标后对比度变化，可试 `scrgb`。该模式使用线性 RGBA16F 输出，额外占用显存和带宽，不改变 RIFE 模型、推理精度或 RTX Video HDR、VSR 开关。上述现象的具体成因尚未确认。
+
+安装并按该输出模式测速：`./install.ps1 install -HdrOutputMode scrgb -BenchmarkRifeRuntime`。省略 `-HdrOutputMode` 会保留已有选择。切回自动模式用 `-HdrOutputMode auto`。
+
 ## 弹幕
 
 弹幕由 [Cryspia/mpv-dandanplay-danmaku](https://github.com/Cryspia/mpv-dandanplay-danmaku) 提供。安装器会固定并安装经过验证的上游版本到：

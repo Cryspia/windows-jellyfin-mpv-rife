@@ -7,6 +7,8 @@ param(
     [switch]$PurgeConfig,
     [switch]$SkipRifeTrtPrecompile,
     [switch]$BenchmarkRifeRuntime,
+    [ValidateSet("auto", "pq", "scrgb")]
+    [string]$HdrOutputMode,
     [switch]$EnableDownsampled4kVsr,
     [ValidateSet("auto", "standard", "rtx", "torch")]
     [string]$RifeTrtBackend = "auto",
@@ -342,6 +344,7 @@ function Initialize-Config {
         rife_output_subsampling = "auto"
         enable_vsr = "yes"
         enable_rtx_hdr = "yes"
+        hdr_output_mode = "auto"
         enable_4k_downsample_vsr = "no"
         allow_runtime_trt_build = "no"
         trt_cache_build = "background"
@@ -351,6 +354,9 @@ function Initialize-Config {
         rife_chroma_upsample = "krig"
         rife_output_subsampling = "auto"
         enable_vsr = "yes"
+    }
+    if ($HdrOutputMode) {
+        Set-RuntimeConfigValues @{ hdr_output_mode = $HdrOutputMode.ToLowerInvariant() }
     }
     Remove-RuntimeConfigKeys @("enable_krig_shader")
     if ($EnableDownsampled4kVsr) {
@@ -2907,7 +2913,10 @@ mp.register_event("shutdown", emit_stats)
     }
     $vf = "@rife:vapoursynth=file=~~/$vpyName" + ":buffered-frames=12:concurrent-frames=4"
     $vsrScale = Get-RenderBenchmarkVsrScale $Width $Height -DownsampleTo1080:$DownsampleTo1080 -RefreshInfo $RefreshInfo
-    $useRtxHdr = (Get-RuntimeConfigMap)["enable_rtx_hdr"] -notin @("no", "false", "0", "off")
+    $runtime = Get-RuntimeConfigMap
+    $useRtxHdr = $runtime["enable_rtx_hdr"] -notin @("no", "false", "0", "off")
+    $targetTrc = ([string]$runtime["hdr_output_mode"]).ToLowerInvariant()
+    if ($targetTrc -notin @("pq", "scrgb")) { $targetTrc = "auto" }
     if ($vsrScale) {
         $vf += ",@vsr:d3d11vpp=scale=$vsrScale" + ":scaling-mode=nvidia"
     } elseif ($useRtxHdr) {
@@ -2938,6 +2947,7 @@ mp.register_event("shutdown", emit_stats)
         "--sigmoid-upscaling=yes",
         "--deband=yes",
         "--target-colorspace-hint=yes",
+        "--target-trc=$targetTrc",
         "--dither-depth=auto",
         "--msg-level=all=warn,cplayer=info,vf=info,d3d11vpp=v",
         "--vf=$vf",

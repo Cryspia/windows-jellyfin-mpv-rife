@@ -64,6 +64,13 @@ local function initialize_runtime_flags()
     local conf = read_runtime_conf()
     vsr_enabled = bool_enabled(conf.enable_vsr, true)
     hdr_enabled = bool_enabled(conf.enable_rtx_hdr, true)
+    -- Output encoding is independent of VSR and SDR-to-HDR enhancement.
+    local mode = (conf.hdr_output_mode or "auto"):lower()
+    if mode == "pq" or mode == "scrgb" then
+        mp.set_property("options/target-trc", mode)
+    elseif mode ~= "auto" then
+        msg.warn("Unknown hdr_output_mode; using mpv defaults")
+    end
 end
 
 local function read_target_dims()
