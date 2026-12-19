@@ -49,6 +49,7 @@ def main():
     if not args.no_rife:
         command.append(f"--script={config / 'scripts/autorife.lua'}")
     command.append(f"--script={config / 'scripts/autovsr.lua'}")
+    command.append(f"--script={config / 'scripts/playback_trc.lua'}")
     started = time.monotonic()
     process = subprocess.Popen(command, env=env, cwd=portable)
     pipe = None

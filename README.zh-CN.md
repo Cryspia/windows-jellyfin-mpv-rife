@@ -169,9 +169,11 @@ VSR 倍率按实际显示区域计算：使用 `min(display_width/source_width, 
 
 ### HDR 输出模式
 
-在 `config/mpv/runtime.conf` 设置 `hdr_output_mode=auto|pq|scrgb`（三选一），重启 mpv 生效。默认 `auto` 保留 mpv 原有选择；`pq` 指定 PQ；若全屏时画面发白、移动鼠标后对比度变化，可试 `scrgb`。该模式使用线性 RGBA16F 输出，额外占用显存和带宽，不改变 RIFE 模型、推理精度或 RTX Video HDR、VSR 开关。上述现象的具体成因尚未确认。
+在 `config/mpv/runtime.conf` 设置 `playback_trc=auto|pq|scrgb`（三选一），重启 mpv 生效。默认 `auto` 保留 mpv 原有选择；`pq` 指定 PQ；若全屏时画面发白、移动鼠标后对比度变化，可试 `scrgb`。该模式使用线性 RGBA16F 输出，额外占用显存和带宽，不改变 RIFE 模型、推理精度或 RTX Video HDR、VSR 开关。上述现象的具体成因尚未确认。
 
-安装并按该输出模式测速：`./install.ps1 install -HdrOutputMode scrgb -BenchmarkRifeRuntime`。省略 `-HdrOutputMode` 会保留已有选择。切回自动模式用 `-HdrOutputMode auto`。
+仅视频播放和暂停使用所选模式；Shim 主界面、纯音频和静态封面使用 `auto`。升级时自动迁移旧的 `hdr_output_mode`。
+
+安装并按该输出模式测速：`./install.ps1 install -PlaybackTrc scrgb -BenchmarkRifeRuntime`。省略 `-PlaybackTrc` 会保留已有选择。切回自动模式用 `-PlaybackTrc auto`。
 
 ## 弹幕
 
@@ -216,6 +218,7 @@ windows-jellyfin-mpv-rife/
 │   │   ├── vs_gpu_helpers.py.example
 │   │   ├── autorife.lua.example
 │   │   ├── autovsr.lua.example
+│   │   ├── playback_trc.lua.example
 │   │   └── shim-conf.json.example
 │   └── python/        # 预编译 KrigBilateral chroma CUDA 扩展和源码
 └── jellyfin-mpv-shim-portable/   # install.ps1 生成，已 gitignore

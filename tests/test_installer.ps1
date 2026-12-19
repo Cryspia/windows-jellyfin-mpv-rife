@@ -4,13 +4,40 @@ $errors = $null
 $source = Join-Path (Split-Path -Parent $PSScriptRoot) "install.ps1"
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($source, [ref]$tokens, [ref]$errors)
 if ($errors) { throw ($errors | Out-String) }
-foreach ($name in 'Get-CachedWheelRequirement', 'Copy-PythonRuntime', 'Update-VsrifeWarp') {
+foreach ($name in 'Get-CachedWheelRequirement', 'Copy-PythonRuntime', 'Update-VsrifeWarp',
+    'Initialize-Config', 'Copy-ExampleIfMissing', 'Ensure-Directory', 'Get-RuntimeConfigMap',
+    'Add-RuntimeConfigDefaultValues', 'Set-RuntimeConfigValues', 'Remove-RuntimeConfigKeys') {
     $definition = $ast.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
     }, $true)
     if (-not $definition) { throw "Installer helper not found: $name" }
     . ([scriptblock]::Create($definition.Extent.Text))
+}
+
+& {
+    function Write-Step {}
+    $ExamplesDir = Join-Path (Split-Path -Parent $PSScriptRoot) "assets\examples"
+    $fixture = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
+    try {
+        $MpvConfigDir = Join-Path $fixture.FullName "mpv"
+        $ShimConfigDir = Join-Path $fixture.FullName "shim"
+        $PlaybackTrc = $null
+        Initialize-Config
+        if ((Get-RuntimeConfigMap)["playback_trc"] -ne "auto") { throw "Missing auto default" }
+        if (-not (Test-Path "$MpvConfigDir\scripts\playback_trc.lua")) { throw "Missing playback script" }
+        Set-Content "$MpvConfigDir\runtime.conf" "hdr_output_mode=scrgb"
+        Initialize-Config
+        Initialize-Config
+        $conf = Get-RuntimeConfigMap
+        if ($conf["playback_trc"] -ne "scrgb" -or $conf.Contains("hdr_output_mode")) { throw "TRC migration failed" }
+        $PlaybackTrc = "pq"
+        Initialize-Config
+        if ((Get-RuntimeConfigMap)["playback_trc"] -ne "pq") { throw "TRC override failed" }
+        Write-Host "PASS: playback TRC defaults, migration, preservation and override."
+    } finally {
+        Remove-Item -LiteralPath $fixture.FullName -Recurse -Force
+    }
 }
 
 $DownloadsDir = "D:\Portable Apps\_downloads"

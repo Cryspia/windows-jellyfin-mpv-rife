@@ -8,7 +8,8 @@ param(
     [switch]$SkipRifeTrtPrecompile,
     [switch]$BenchmarkRifeRuntime,
     [ValidateSet("auto", "pq", "scrgb")]
-    [string]$HdrOutputMode,
+    [Alias("HdrOutputMode")]
+    [string]$PlaybackTrc,
     [switch]$EnableDownsampled4kVsr,
     [ValidateSet("auto", "standard", "rtx", "torch")]
     [string]$RifeTrtBackend = "auto",
@@ -331,6 +332,12 @@ function Initialize-Config {
     Ensure-Directory (Join-Path $MpvConfigDir "scripts")
     Copy-Item -LiteralPath (Join-Path $ExamplesDir "autorife.lua.example") -Destination (Join-Path $MpvConfigDir "scripts\autorife.lua") -Force
     Copy-Item -LiteralPath (Join-Path $ExamplesDir "autovsr.lua.example") -Destination (Join-Path $MpvConfigDir "scripts\autovsr.lua") -Force
+    Copy-Item -LiteralPath (Join-Path $ExamplesDir "playback_trc.lua.example") -Destination (Join-Path $MpvConfigDir "scripts\playback_trc.lua") -Force
+    $saved = Get-RuntimeConfigMap
+    if (-not $PlaybackTrc -and -not $saved.Contains("playback_trc")) {
+        $legacy = $saved["hdr_output_mode"]
+        if ($legacy -in @("auto", "pq", "scrgb")) { $PlaybackTrc = $legacy }
+    }
     Add-RuntimeConfigDefaultValues @{
         max_factor_720 = "4"
         max_factor_1080 = "4"
@@ -344,7 +351,7 @@ function Initialize-Config {
         rife_output_subsampling = "auto"
         enable_vsr = "yes"
         enable_rtx_hdr = "yes"
-        hdr_output_mode = "auto"
+        playback_trc = "auto"
         enable_4k_downsample_vsr = "no"
         allow_runtime_trt_build = "no"
         trt_cache_build = "background"
@@ -355,10 +362,10 @@ function Initialize-Config {
         rife_output_subsampling = "auto"
         enable_vsr = "yes"
     }
-    if ($HdrOutputMode) {
-        Set-RuntimeConfigValues @{ hdr_output_mode = $HdrOutputMode.ToLowerInvariant() }
+    if ($PlaybackTrc) {
+        Set-RuntimeConfigValues @{ playback_trc = $PlaybackTrc.ToLowerInvariant() }
     }
-    Remove-RuntimeConfigKeys @("enable_krig_shader")
+    Remove-RuntimeConfigKeys @("enable_krig_shader", "hdr_output_mode")
     if ($EnableDownsampled4kVsr) {
         Set-RuntimeConfigValues @{
             enable_4k_downsample_vsr = "yes"
@@ -2915,7 +2922,7 @@ mp.register_event("shutdown", emit_stats)
     $vsrScale = Get-RenderBenchmarkVsrScale $Width $Height -DownsampleTo1080:$DownsampleTo1080 -RefreshInfo $RefreshInfo
     $runtime = Get-RuntimeConfigMap
     $useRtxHdr = $runtime["enable_rtx_hdr"] -notin @("no", "false", "0", "off")
-    $targetTrc = ([string]$runtime["hdr_output_mode"]).ToLowerInvariant()
+    $targetTrc = ([string]$runtime["playback_trc"]).ToLowerInvariant()
     if ($targetTrc -notin @("pq", "scrgb")) { $targetTrc = "auto" }
     if ($vsrScale) {
         $vf += ",@vsr:d3d11vpp=scale=$vsrScale" + ":scaling-mode=nvidia"
